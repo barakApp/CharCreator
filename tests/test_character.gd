@@ -1,13 +1,13 @@
 extends TestCase
-## Stage 1: data emits events, the humanoid reshapes and recolors from them.
+## Skinny Egg base: data emits events, the rig reshapes and recolors from them.
 
 var data: CharacterData
-var ch: HumanoidCharacter
+var ch: SkinnyEggCharacter
 
 
 func before_each() -> void:
 	data = CharacterData.new()
-	ch = HumanoidCharacter.new()
+	ch = SkinnyEggCharacter.new()
 	add_child(ch)
 	ch.bind(data)
 
@@ -27,36 +27,61 @@ func test_set_param_emits_once_and_clamps() -> void:
 	assert_almost(data.get_param(&"height"), 1.2, 0.0001, "clamped")
 
 
-func test_feet_on_ground_at_default() -> void:
-	var aabb := _world_aabb(ch.get_part(&"foot_l"))
-	assert_almost(aabb.position.y, 0.0, 0.01, "foot bottom")
+func test_model_loaded_with_rig() -> void:
+	assert_true(ch.skeleton.get_bone_count() > 30, "skeleton bones")
+	assert_true(ch.joint_names().has("L_Forearm"), "joint names for posing")
 
 
-func test_longer_legs_raise_pelvis() -> void:
-	var before := ch.get_joint(&"pelvis").position.y
+func test_model_faces_forward() -> void:
+	var hand := ch.skeleton.global_transform * ch.skeleton.get_bone_global_pose(ch.bone_index("L_Hand")).origin
+	assert_true(hand.x > 0.0, "left hand on +X")
+	var head := ch.skeleton.global_transform * ch.skeleton.get_bone_global_pose(ch.bone_index("Head")).origin
+	assert_almost(head.z, 0.0, 0.1, "head centered")
+
+
+func test_longer_thigh_moves_knee_but_not_thickness_of_shin() -> void:
+	var knee := _bone_pos("L_Calf")
+	var hip := _bone_pos("L_Thigh")
 	data.set_param(&"thigh_length", 1.3)
-	assert_true(ch.get_joint(&"pelvis").position.y > before, "pelvis goes up")
-	assert_almost(_world_aabb(ch.get_part(&"foot_l")).position.y, 0.0, 0.01, "feet still on ground")
+	assert_almost(hip.distance_to(knee) * 1.3, _bone_pos("L_Thigh").distance_to(_bone_pos("L_Calf")), 0.01, "thigh 30% longer")
+	assert_eq(ch.bone_size("L_Calf"), Vector3.ONE, "shin unaffected")
 
 
-func test_head_size_scales_head_part() -> void:
-	var before := ch.get_part(&"head").scale
+func test_feet_stay_on_ground() -> void:
+	var before := _bone_pos("L_Foot").y
+	data.set_param(&"thigh_length", 1.3)
+	data.set_param(&"shin_length", 1.3)
+	assert_almost(_bone_pos("L_Foot").y, before, 0.01, "ankle height")
+
+
+func test_thick_upper_arm_does_not_leak_into_hand() -> void:
+	data.set_param(&"upper_arm_thickness", 1.8)
+	var i := ch.bone_index("L_Hand")
+	var g := ch.skeleton.get_bone_global_pose(i).basis.get_scale()
+	var r := ch.skeleton.get_bone_global_rest(i).basis.get_scale()
+	assert_true((g - r).length() < 0.15, "hand scale %s vs rest %s" % [g, r])
+
+
+func test_head_size_scales_head_bone() -> void:
 	data.set_param(&"head_size", 1.5)
-	assert_almost(ch.get_part(&"head").scale.y, before.y * 1.5, 0.001, "head height")
+	assert_almost(ch.bone_size("Head").y, 1.5, 0.001, "head")
 
 
-func test_color_event_paints_only_its_slot() -> void:
+func test_color_event_sets_region_color() -> void:
 	data.set_color(&"top", Color.RED)
-	assert_eq(ch.get_part(&"chest").get_color(), Color.RED, "chest is top")
-	assert_eq(ch.get_part(&"upper_arm_l").get_color(), Color.RED, "sleeve is top")
-	assert_ne(ch.get_part(&"head").get_color(), Color.RED, "head is skin")
+	assert_eq(ch.get_color(&"top"), Color.RED, "top")
+	assert_ne(ch.get_color(&"skin"), Color.RED, "skin untouched")
 
 
-func test_hair_volume_zero_hides_hair() -> void:
-	data.set_param(&"hair_volume", 0.0)
-	assert_false(ch.get_part(&"hair").visible, "hair hidden")
-	data.set_param(&"hair_volume", 1.0)
-	assert_true(ch.get_part(&"hair").visible, "hair back")
+func test_regions_baked_into_vertex_colors() -> void:
+	var arr := ch.mesh_instance.mesh.surface_get_arrays(0)
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var seen := [0, 0, 0, 0]
+	for c in cols:
+		var w := [c.r, c.g, c.b, c.a]
+		seen[w.find(w.max())] += 1
+	for k in 4:
+		assert_true(seen[k] > 50, "region %s has vertices (%s)" % [CharacterData.REGIONS[k], seen])
 
 
 func test_reset_and_dict_round_trip() -> void:
@@ -70,13 +95,8 @@ func test_reset_and_dict_round_trip() -> void:
 		assert_almost(copy.get_param(k), data.get_param(k), 0.0001, String(k))
 	assert_eq(copy.get_color(&"skin").to_html(), data.get_color(&"skin").to_html(), "skin color")
 	data.reset()
-	assert_almost(ch.get_joint(&"pelvis").position.y, 0.94, 0.001, "reset reshapes character")
+	assert_almost(ch.bone_size("L_Thigh").y, 1.0, 0.0001, "reset reshapes character")
 
 
-func test_joints_exist_for_posing() -> void:
-	for j in [&"pelvis", &"spine", &"chest", &"neck", &"head", &"shoulder_l", &"elbow_r", &"wrist_l", &"hip_r", &"knee_l", &"ankle_r"]:
-		assert_not_null(ch.get_joint(j), "missing joint " + j)
-
-
-func _world_aabb(mi: MeshInstance3D) -> AABB:
-	return mi.global_transform * mi.mesh.get_aabb()
+func _bone_pos(n: String) -> Vector3:
+	return ch.skeleton.global_transform * ch.skeleton.get_bone_global_pose(ch.bone_index(n)).origin

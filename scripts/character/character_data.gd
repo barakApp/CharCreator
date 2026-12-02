@@ -25,9 +25,6 @@ const PARAMS := {
 	&"head_height": ["Head", "Head height", 0.75, 1.3, 1.0],
 	&"neck_length": ["Head", "Neck length", 0.4, 1.8, 1.0],
 	&"neck_width": ["Head", "Neck width", 0.7, 1.6, 1.0],
-	&"eye_size": ["Head", "Eye size", 0.6, 1.8, 1.0],
-	&"eye_spacing": ["Head", "Eye spacing", 0.7, 1.4, 1.0],
-	&"hair_volume": ["Head", "Hair volume", 0.0, 1.5, 1.0],
 	&"upper_arm_length": ["Arms", "Upper arm length", 0.75, 1.3, 1.0],
 	&"forearm_length": ["Arms", "Forearm length", 0.75, 1.3, 1.0],
 	&"upper_arm_thickness": ["Arms", "Upper arm thickness", 0.6, 1.8, 1.0],
@@ -42,19 +39,21 @@ const PARAMS := {
 
 ## Color slots: key -> [label, default].
 const COLORS := {
-	&"skin": ["Skin", Color(0.87, 0.67, 0.53)],
-	&"hair": ["Hair", Color(0.22, 0.14, 0.09)],
-	&"eyes": ["Eyes", Color(0.25, 0.45, 0.7)],
-	&"top": ["Top", Color(0.2, 0.42, 0.75)],
-	&"bottom": ["Bottom", Color(0.18, 0.2, 0.26)],
-	&"shoes": ["Shoes", Color(0.9, 0.9, 0.9)],
+	&"skin": ["Skin", Color(0.97, 0.93, 0.84)],
+	&"top": ["Top", Color(0.97, 0.93, 0.84)],
+	&"bottom": ["Bottom", Color(0.97, 0.93, 0.84)],
+	&"shoes": ["Shoes", Color(0.97, 0.93, 0.84)],
 }
 
 const SKIN_TONES: Array[Color] = [
+	Color(0.97, 0.93, 0.84),
 	Color(0.98, 0.84, 0.74), Color(0.94, 0.76, 0.62), Color(0.87, 0.67, 0.53),
 	Color(0.76, 0.55, 0.4), Color(0.6, 0.41, 0.28), Color(0.42, 0.28, 0.19),
 	Color(0.29, 0.19, 0.13),
 ]
+
+## Region order used by the model's vertex colors and shader.
+const REGIONS: Array[StringName] = [&"skin", &"top", &"bottom", &"shoes"]
 
 var _params := {}
 var _colors := {}

@@ -3,7 +3,7 @@ extends Node
 ## Screenshot hook: CC_SHOT=/path.png saves one frame and quits (CC_RANDOM=<seed> randomizes first).
 
 var data := CharacterData.new()
-var character := HumanoidCharacter.new()
+var character := SkinnyEggCharacter.new()
 var orbit := OrbitCamera.new()
 var panel := EditorPanel.new()
 

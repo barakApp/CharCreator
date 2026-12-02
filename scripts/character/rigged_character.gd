@@ -1,0 +1,208 @@
+@abstract
+class_name RiggedCharacter
+extends CharacterBase
+## A character made from a rigged glTF model. Shape sliders scale bones; colors tint body
+## regions through a shader. Subclasses name the model, the bone regions and the bone sizes.
+##
+## Bone sizes are given per bone as Vector3(width, length, thickness) multipliers (1 = as modelled).
+## Each bone's own scale is kept out of its children, so a thick upper arm does not make a thick hand.
+
+const SHADER := preload("res://shaders/region_tint.gdshader")
+
+var model: Node3D
+var skeleton: Skeleton3D
+var mesh_instance: MeshInstance3D
+var _mat := ShaderMaterial.new()
+## Per bone: local axis indices for [width, length, thickness].
+var _axes: Array[Vector3i] = []
+var _scale_now: Array[Vector3] = []
+
+
+@abstract func _model_path() -> String
+
+
+## Bone name -> region slot (one of CharacterData.REGIONS). Unlisted bones inherit their parent's.
+@abstract func _bone_regions() -> Dictionary
+
+
+## Bone name -> Vector3(width, length, thickness) from current data.
+@abstract func _bone_sizes() -> Dictionary
+
+
+## Bone name -> rotation applied on top of the rest pose, as Vector3 Euler degrees in model space
+## (the model's own facing). Used for a relaxed default stance.
+func _stance() -> Dictionary:
+	return {}
+
+
+## Bone that touches the ground; the model is lifted or lowered to keep it there.
+func _ground_bone() -> String:
+	return "L_Foot"
+
+
+## Model height in meters at height 1.0.
+func _model_height() -> float:
+	return 1.75
+
+
+func is_built() -> bool:
+	return skeleton != null
+
+
+func joint_names() -> PackedStringArray:
+	var out := PackedStringArray()
+	for i in skeleton.get_bone_count():
+		out.append(skeleton.get_bone_name(i))
+	return out
+
+
+func bone_index(bone: String) -> int:
+	return skeleton.find_bone(bone)
+
+
+func _build() -> void:
+	model = (load(_model_path()) as PackedScene).instantiate()
+	add_child(model)
+	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	mesh_instance = skeleton.find_children("*", "MeshInstance3D", true, false)[0]
+	_face_forward()
+	var aabb := mesh_instance.get_aabb()
+	model.scale = Vector3.ONE * (_model_height() / aabb.size.y)
+	_find_axes()
+	_bake_regions()
+	_apply_stance()
+
+
+## Turn the model so it faces +Z (its left hand toward +X).
+func _face_forward() -> void:
+	var l := skeleton.find_bone("L_Hand")
+	if l < 0:
+		return
+	var left := skeleton.get_bone_global_rest(l).origin
+	left.y = 0
+	model.rotation.y = atan2(left.z, left.x)
+
+
+func _find_axes() -> void:
+	# The model may have been turned; compare in the skeleton's own frame.
+	var rest_right := model.basis.orthonormalized().inverse() * Vector3.RIGHT
+	for i in skeleton.get_bone_count():
+		var b := skeleton.get_bone_global_rest(i).basis.orthonormalized()
+		var axes := [b.x, b.y, b.z]
+		var w := 0 if absf(axes[0].dot(rest_right)) >= absf(axes[2].dot(rest_right)) else 2
+		var t := 2 if w == 0 else 0
+		_axes.append(Vector3i(w, 1, t))
+		_scale_now.append(Vector3.ONE)
+
+
+func _bake_regions() -> void:
+	var src := mesh_instance.mesh as ArrayMesh
+	var skin := mesh_instance.skin
+	var regions := _bone_regions()
+	# Region per skeleton bone, inherited down the tree.
+	var bone_region := PackedInt32Array()
+	bone_region.resize(skeleton.get_bone_count())
+	for i in skeleton.get_bone_count():
+		var n := skeleton.get_bone_name(i)
+		var p := skeleton.get_bone_parent(i)
+		if regions.has(n):
+			bone_region[i] = CharacterData.REGIONS.find(regions[n])
+		else:
+			bone_region[i] = bone_region[p] if p >= 0 else 0
+	var bind_region := PackedInt32Array()
+	for b in skin.get_bind_count():
+		var bi := skin.get_bind_bone(b)
+		if bi < 0:
+			bi = skeleton.find_bone(skin.get_bind_name(b))
+		bind_region.append(bone_region[maxi(bi, 0)])
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var vcount: int = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var per := bones.size() / vcount
+		var colors := PackedColorArray()
+		colors.resize(vcount)
+		for v in vcount:
+			var c := [0.0, 0.0, 0.0, 0.0]
+			for k in per:
+				c[bind_region[bones[v * per + k]]] += weights[v * per + k]
+			colors[v] = Color(c[0], c[1], c[2], c[3])
+		arr[Mesh.ARRAY_COLOR] = colors
+		var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr, [], {}, flags)
+		var std := src.surface_get_material(s) as StandardMaterial3D
+		if std and s == 0:
+			_mat.shader = SHADER
+			_mat.set_shader_parameter("albedo_tex", std.albedo_texture)
+			if std.normal_enabled and std.normal_texture:
+				_mat.set_shader_parameter("normal_tex", std.normal_texture)
+				_mat.set_shader_parameter("use_normal", true)
+	mesh_instance.mesh = out
+	mesh_instance.material_override = _mat
+
+
+func _apply_stance() -> void:
+	var st := _stance()
+	for n in st:
+		var i := skeleton.find_bone(n)
+		if i < 0:
+			continue
+		var p := skeleton.get_bone_parent(i)
+		var pg := skeleton.get_bone_global_rest(p).basis.orthonormalized() if p >= 0 else Basis()
+		var rest := skeleton.get_bone_rest(i).basis.orthonormalized()
+		var e: Vector3 = st[n] * (PI / 180.0)
+		# Stance angles are in the facing frame; bring them into the model's own frame.
+		var rg := model.basis.orthonormalized().inverse() * Basis.from_euler(e) * model.basis.orthonormalized()
+		var local := pg.inverse() * rg * pg * rest
+		skeleton.set_bone_pose_rotation(i, local.get_rotation_quaternion())
+
+
+func _apply_shape() -> void:
+	model.scale = Vector3.ONE * (_model_height() / mesh_instance.mesh.get_aabb().size.y) * data.get_param(&"height")
+	var sizes := _bone_sizes()
+	# Desired own scale per bone, in each bone's local axes.
+	for i in skeleton.get_bone_count():
+		var s: Vector3 = sizes.get(skeleton.get_bone_name(i), Vector3.ONE)
+		var a := _axes[i]
+		var local := Vector3.ONE
+		local[a.x] = s.x
+		local[a.y] = s.y
+		local[a.z] = s.z
+		_scale_now[i] = local
+	for i in skeleton.get_bone_count():
+		var p := skeleton.get_bone_parent(i)
+		var comp := Vector3.ONE
+		if p >= 0:
+			# Undo the parent's own scale as seen in this bone's frame.
+			var r := skeleton.get_bone_rest(i).basis.orthonormalized()
+			var ps := _scale_now[p]
+			for k in 3:
+				var axis: Vector3 = r[k]
+				comp[k] = axis.x * axis.x / ps.x + axis.y * axis.y / ps.y + axis.z * axis.z / ps.z
+		skeleton.set_bone_pose_scale(i, _scale_now[i] * comp)
+	_keep_on_ground()
+
+
+func _keep_on_ground() -> void:
+	var g := skeleton.find_bone(_ground_bone())
+	if g < 0:
+		return
+	var rest_y := skeleton.get_bone_global_rest(g).origin.y
+	var now_y := skeleton.get_bone_global_pose(g).origin.y
+	# Ankle height grows with the foot itself.
+	model.position.y = (rest_y * _scale_now[g].y - now_y) * model.scale.y
+
+
+func _apply_color(slot: StringName, c: Color) -> void:
+	_mat.set_shader_parameter("col_" + String(slot), c)
+
+
+func get_color(slot: StringName) -> Color:
+	return _mat.get_shader_parameter("col_" + String(slot))
+
+
+## The bone's current scale in its own frame (what the sliders asked for).
+func bone_size(bone: String) -> Vector3:
+	return _scale_now[skeleton.find_bone(bone)]

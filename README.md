@@ -3,17 +3,20 @@
 Build a character from a base model: shape every body part, pick colors, then (later stages) pose it and save it.
 
 ## Stages
-1. **Base model + sliders + colors** (done): generic jointed humanoid, 27 shape sliders in 5 groups
-   (Body, Torso, Head, Arms, Legs), 6 color slots, Reset / Random, orbit camera (drag to rotate, pinch or wheel to zoom).
+1. **Base model + sliders + colors** (done): Skinny Egg from Egg Head (`art/models/skinny_egg.glb`, rigged),
+   24 shape sliders in 5 groups (Body, Torso, Head, Arms, Legs) that scale its bones, 4 color regions
+   (skin, top, bottom, shoes), Reset / Random, orbit camera (drag to rotate, pinch or wheel to zoom).
 2. Detailed parts and swappable pieces (face features, hair styles, clothes, accessories).
 3. Posing (pick a joint and rotate it, preset poses).
 4. Save / load / export.
 
 ## Code
 - `scripts/character/character_data.gd` `CharacterData`: all values; emits `param_changed`, `color_changed`, `reset_done`. Slider list: `PARAMS`, colors: `COLORS`. `to_dict` / `from_dict` for saving.
-- `scripts/character/character_base.gd` `CharacterBase` (abstract): joints + parts, reacts to data signals only.
-  `HumanoidCharacter` builds the joint tree (pelvis > spine > chest > neck > head, shoulders/elbows/wrists, hips/knees/ankles) and maps data to sizes.
-- `scripts/character/body_part.gd` `BodyPart` (abstract): `LimbPart` (capsule), `BlobPart` (ellipsoid), `CapPart` (dome, hair).
+- `scripts/character/character_base.gd` `CharacterBase` (abstract): reacts to data signals only.
+- `scripts/character/rigged_character.gd` `RiggedCharacter` (abstract): loads a rigged glTF, turns it to face +Z,
+  scales bones per slider (each bone's scale is kept out of its children), keeps the feet on the ground,
+  and bakes body regions from bone weights into vertex colors for `shaders/region_tint.gdshader`.
+- `scripts/character/skinny_egg_character.gd` `SkinnyEggCharacter`: bone regions, slider-to-bone map, arms-down stance.
 - `scripts/ui/param_row.gd` `ParamRow` (abstract): `SliderRow`, `ColorRow`; `EditorPanel` builds the tabs.
 - `scripts/orbit_camera.gd` `OrbitCamera`: input-event driven.
 
