@@ -1,6 +1,6 @@
 class_name EditorPanel
 extends PanelContainer
-## Right-hand editor: one tab per body group plus a Colors tab, and Reset / Random buttons.
+## Right-hand editor: one tab per body group plus Style and Colors tabs, and Reset / Random buttons.
 
 var data: CharacterData
 var tabs := TabContainer.new()
@@ -31,6 +31,11 @@ func setup(d: CharacterData) -> void:
 				var row := SliderRow.new()
 				row.bind(data, k, CharacterData.PARAMS[k][1])
 				box.add_child(row)
+	var sbox := _tab("Style")
+	for slot in PieceCatalog.SLOTS:
+		var row := OptionRow.new()
+		row.bind(data, slot, PieceCatalog.SLOTS[slot][0])
+		sbox.add_child(row)
 	var cbox := _tab("Colors")
 	for s in CharacterData.COLORS:
 		var row := ColorRow.new()

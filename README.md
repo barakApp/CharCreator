@@ -6,7 +6,10 @@ Build a character from a base model: shape every body part, pick colors, then (l
 1. **Base model + sliders + colors** (done): Skinny Egg from Egg Head (`art/models/skinny_egg.glb`, rigged),
    24 shape sliders in 5 groups (Body, Torso, Head, Arms, Legs) that scale its bones, 4 color regions
    (skin, top, bottom, shoes), Reset / Random, orbit camera (drag to rotate, pinch or wheel to zoom).
-2. Detailed parts and swappable pieces (face features, hair styles, clothes, accessories).
+2. **Swappable pieces** (done): Style tab with 8 slots. Clothing styles recolor body regions
+   (top: none / tank / tee / long sleeves; bottom: none / briefs / shorts / pants; shoes: barefoot / shoes / boots).
+   Props attach to the head or chest and follow the bones: hair (7 styles), facial hair (3), hats (4), glasses (3),
+   extras (scarf, backpack, gold chain). New colors: hair, hat / extras.
 3. Posing (pick a joint and rotate it, preset poses).
 4. Save / load / export.
 
@@ -17,7 +20,11 @@ Build a character from a base model: shape every body part, pick colors, then (l
   scales bones per slider (each bone's scale is kept out of its children), keeps the feet on the ground,
   and bakes body regions from bone weights into vertex colors for `shaders/region_tint.gdshader`.
 - `scripts/character/skinny_egg_character.gd` `SkinnyEggCharacter`: bone regions, slider-to-bone map, arms-down stance.
-- `scripts/ui/param_row.gd` `ParamRow` (abstract): `SliderRow`, `ColorRow`; `EditorPanel` builds the tabs.
+- `scripts/pieces/`: `Piece` (abstract) -> `OutfitPiece` (which body regions a clothing color covers),
+  `PropPiece` (shapes in anchor-box units). `PieceCatalog` lists every slot and choice; add a style there.
+  `CharacterData.set_piece` emits `piece_changed`; `RiggedCharacter` bakes 8 body regions into vertex data
+  and builds head/chest anchors measured from the mesh.
+- `scripts/ui/param_row.gd` `ParamRow` (abstract): `SliderRow`, `ColorRow`, `OptionRow`; `EditorPanel` builds the tabs.
 - `scripts/orbit_camera.gd` `OrbitCamera`: input-event driven.
 
 ## Tests and screenshots

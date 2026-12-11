@@ -1,11 +1,12 @@
 class_name CharacterData
 extends Resource
-## The whole character as data: body-part shape values and colors.
+## The whole character as data: body-part shape values, style pieces and colors.
 ## Editors write here; the character model listens to the signals and reshapes itself.
 ## Nothing polls: every change emits exactly one signal.
 
 signal param_changed(key: StringName, value: float)
 signal color_changed(slot: StringName, color: Color)
+signal piece_changed(slot: StringName, id: StringName)
 ## Emitted after a bulk change (reset, randomize, load). Listeners re-read everything.
 signal reset_done
 
@@ -43,6 +44,8 @@ const COLORS := {
 	&"top": ["Top", Color(0.97, 0.93, 0.84)],
 	&"bottom": ["Bottom", Color(0.97, 0.93, 0.84)],
 	&"shoes": ["Shoes", Color(0.97, 0.93, 0.84)],
+	&"hair": ["Hair", Color(0.22, 0.14, 0.09)],
+	&"accessory": ["Hat / extras", Color(0.8, 0.2, 0.2)],
 }
 
 const SKIN_TONES: Array[Color] = [
@@ -52,11 +55,9 @@ const SKIN_TONES: Array[Color] = [
 	Color(0.29, 0.19, 0.13),
 ]
 
-## Region order used by the model's vertex colors and shader.
-const REGIONS: Array[StringName] = [&"skin", &"top", &"bottom", &"shoes"]
-
 var _params := {}
 var _colors := {}
+var _pieces := {}
 
 
 func _init() -> void:
@@ -97,6 +98,18 @@ func set_color(slot: StringName, color: Color) -> void:
 	color_changed.emit(slot, color)
 
 
+func get_piece(slot: StringName) -> StringName:
+	return _pieces[slot]
+
+
+func set_piece(slot: StringName, id: StringName) -> void:
+	assert(PieceCatalog.SLOTS.has(slot), "unknown style slot " + slot)
+	if PieceCatalog.find(slot, id) == null or _pieces[slot] == id:
+		return
+	_pieces[slot] = id
+	piece_changed.emit(slot, id)
+
+
 func reset() -> void:
 	_load_defaults()
 	reset_done.emit()
@@ -112,6 +125,13 @@ func randomize_all(rng := RandomNumberGenerator.new()) -> void:
 	for s in COLORS:
 		_colors[s] = Color.from_hsv(rng.randf(), rng.randf_range(0.3, 0.8), rng.randf_range(0.3, 0.9))
 	_colors[&"skin"] = SKIN_TONES[rng.randi() % SKIN_TONES.size()]
+	for slot in PieceCatalog.SLOTS:
+		var opts := PieceCatalog.options(slot)
+		# Props are optional: about half the time leave them off.
+		var pick := opts[rng.randi() % opts.size()]
+		if opts[0] is PropPiece and rng.randf() < 0.5:
+			pick = opts[0]
+		_pieces[slot] = pick.id
 	reset_done.emit()
 
 
@@ -123,7 +143,10 @@ func to_dict() -> Dictionary:
 	var params := {}
 	for k in _params:
 		params[String(k)] = _params[k]
-	return {"version": 1, "params": params, "colors": colors}
+	var pieces := {}
+	for slot in _pieces:
+		pieces[String(slot)] = String(_pieces[slot])
+	return {"version": 2, "params": params, "colors": colors, "pieces": pieces}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -134,6 +157,10 @@ func from_dict(d: Dictionary) -> void:
 	for s in d.get("colors", {}):
 		if COLORS.has(StringName(s)):
 			_colors[StringName(s)] = Color.html(d.colors[s])
+	for slot in d.get("pieces", {}):
+		var id := StringName(d.pieces[slot])
+		if PieceCatalog.SLOTS.has(StringName(slot)) and PieceCatalog.find(StringName(slot), id):
+			_pieces[StringName(slot)] = id
 	reset_done.emit()
 
 
@@ -142,3 +169,5 @@ func _load_defaults() -> void:
 		_params[k] = PARAMS[k][4]
 	for s in COLORS:
 		_colors[s] = COLORS[s][1]
+	for slot in PieceCatalog.SLOTS:
+		_pieces[slot] = PieceCatalog.SLOTS[slot][1]

@@ -11,14 +11,28 @@ func _model_path() -> String:
 
 func _bone_regions() -> Dictionary:
 	var r := {
-		"Root": &"bottom", "Hip": &"bottom", "Pelvis": &"bottom",
-		"Waist": &"top", "NeckTwist01": &"skin",
+		"Root": &"hips", "Hip": &"hips", "Pelvis": &"hips",
+		# The model has no pelvis-weighted vertices: the waist and upper thighs make the hips.
+		"Waist": &"hips", "Spine01": &"torso", "NeckTwist01": &"bare",
 	}
 	for s in SIDES:
-		r[s + "Clavicle"] = &"top"
-		r[s + "Forearm"] = &"skin"
-		r[s + "Foot"] = &"shoes"
+		r[s + "Clavicle"] = &"torso"
+		r[s + "Upperarm"] = &"upper_arm"
+		r[s + "Forearm"] = &"forearm"
+		r[s + "Hand"] = &"bare"
+		r[s + "Thigh"] = &"thigh"
+		r[s + "ThighTwist01"] = &"hips"
+		r[s + "ThighTwist02"] = &"thigh"
+		r[s + "Calf"] = &"calf"
+		r[s + "Foot"] = &"foot"
 	return r
+
+
+func _anchor_bones() -> Dictionary:
+	return {
+		&"head": ["Head"],
+		&"chest": ["Spine02", "Spine01", "Spine02", "L_Clavicle", "R_Clavicle"],
+	}
 
 
 func _stance() -> Dictionary:

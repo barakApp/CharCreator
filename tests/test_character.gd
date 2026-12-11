@@ -73,15 +73,19 @@ func test_color_event_sets_region_color() -> void:
 	assert_ne(ch.get_color(&"skin"), Color.RED, "skin untouched")
 
 
-func test_regions_baked_into_vertex_colors() -> void:
+func test_regions_baked_into_vertex_data() -> void:
 	var arr := ch.mesh_instance.mesh.surface_get_arrays(0)
 	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	var seen := [0, 0, 0, 0]
-	for c in cols:
-		var w := [c.r, c.g, c.b, c.a]
+	var extra: PackedFloat32Array = arr[Mesh.ARRAY_CUSTOM0]
+	var seen := []
+	seen.resize(8)
+	seen.fill(0)
+	for v in cols.size():
+		var c := cols[v]
+		var w := [c.r, c.g, c.b, c.a, extra[v * 4], extra[v * 4 + 1], extra[v * 4 + 2], extra[v * 4 + 3]]
 		seen[w.find(w.max())] += 1
-	for k in 4:
-		assert_true(seen[k] > 50, "region %s has vertices (%s)" % [CharacterData.REGIONS[k], seen])
+	for k in 8:
+		assert_true(seen[k] > 30, "region %s has vertices (%s)" % [RiggedCharacter.BODY_REGIONS[k], seen])
 
 
 func test_reset_and_dict_round_trip() -> void:

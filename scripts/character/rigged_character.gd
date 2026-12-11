@@ -8,6 +8,12 @@ extends CharacterBase
 ## Each bone's own scale is kept out of its children, so a thick upper arm does not make a thick hand.
 
 const SHADER := preload("res://shaders/region_tint.gdshader")
+## Body regions baked from bone weights; clothing styles map each one to a color slot.
+const BODY_REGIONS: Array[StringName] = [&"bare", &"torso", &"upper_arm", &"forearm", &"hips", &"thigh", &"calf", &"foot"]
+## Color slots the body shader can paint, in shader order.
+const BODY_SLOTS: Array[StringName] = [&"skin", &"top", &"bottom", &"shoes"]
+## Outfit slots are layered in this order (boots go over pants).
+const OUTFIT_ORDER: Array[StringName] = [&"top", &"bottom", &"shoes"]
 
 var model: Node3D
 var skeleton: Skeleton3D
@@ -16,12 +22,20 @@ var _mat := ShaderMaterial.new()
 ## Per bone: local axis indices for [width, length, thickness].
 var _axes: Array[Vector3i] = []
 var _scale_now: Array[Vector3] = []
+## Anchor name -> Node3D that follows a bone, with axes x right, y up, z forward.
+var anchors: Dictionary[StringName, Node3D] = {}
+## Anchor name -> the anchored body part's size box, in that anchor's frame.
+var anchor_boxes: Dictionary[StringName, AABB] = {}
+var _outfit: Dictionary[StringName, OutfitPiece] = {}
+var _props: Dictionary[StringName, Node3D] = {}
+## Color slot -> materials of props painted with it.
+var _prop_mats: Dictionary[StringName, Array] = {}
 
 
 @abstract func _model_path() -> String
 
 
-## Bone name -> region slot (one of CharacterData.REGIONS). Unlisted bones inherit their parent's.
+## Bone name -> body region (one of BODY_REGIONS). Unlisted bones inherit their parent's.
 @abstract func _bone_regions() -> Dictionary
 
 
@@ -32,6 +46,12 @@ var _scale_now: Array[Vector3] = []
 ## Bone name -> rotation applied on top of the rest pose, as Vector3 Euler degrees in model space
 ## (the model's own facing). Used for a relaxed default stance.
 func _stance() -> Dictionary:
+	return {}
+
+
+## Anchor name -> [bone that props (hair, hats, backpacks) attach to, bones whose vertices
+## measure the anchor's box...]. With only the first bone, it measures itself.
+func _anchor_bones() -> Dictionary:
 	return {}
 
 
@@ -70,6 +90,7 @@ func _build() -> void:
 	model.scale = Vector3.ONE * (_model_height() / aabb.size.y)
 	_find_axes()
 	_bake_regions()
+	_build_anchors()
 	_apply_stance()
 
 
@@ -106,7 +127,7 @@ func _bake_regions() -> void:
 		var n := skeleton.get_bone_name(i)
 		var p := skeleton.get_bone_parent(i)
 		if regions.has(n):
-			bone_region[i] = CharacterData.REGIONS.find(regions[n])
+			bone_region[i] = BODY_REGIONS.find(regions[n])
 		else:
 			bone_region[i] = bone_region[p] if p >= 0 else 0
 	var bind_region := PackedInt32Array()
@@ -124,13 +145,20 @@ func _bake_regions() -> void:
 		var per := bones.size() / vcount
 		var colors := PackedColorArray()
 		colors.resize(vcount)
+		var extra := PackedFloat32Array()
+		extra.resize(vcount * 4)
 		for v in vcount:
-			var c := [0.0, 0.0, 0.0, 0.0]
+			var c := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 			for k in per:
 				c[bind_region[bones[v * per + k]]] += weights[v * per + k]
 			colors[v] = Color(c[0], c[1], c[2], c[3])
+			for k in 4:
+				extra[v * 4 + k] = c[4 + k]
 		arr[Mesh.ARRAY_COLOR] = colors
-		var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+		arr[Mesh.ARRAY_CUSTOM0] = extra
+		var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		if per == 8:
+			flags |= Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr, [], {}, flags)
 		var std := src.surface_get_material(s) as StandardMaterial3D
 		if std and s == 0:
@@ -141,6 +169,116 @@ func _bake_regions() -> void:
 				_mat.set_shader_parameter("use_normal", true)
 	mesh_instance.mesh = out
 	mesh_instance.material_override = _mat
+
+
+## One anchor per _anchor_bones entry. Its frame faces like the character, and its box is
+## measured from the vertices that mostly follow that bone.
+func _build_anchors() -> void:
+	var face := model.basis.orthonormalized().inverse()
+	var arr := (mesh_instance.mesh as ArrayMesh).surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / verts.size()
+	var skin := mesh_instance.skin
+	var ab := _anchor_bones()
+	for name in ab:
+		var spec: Array = ab[name]
+		var bone_name: String = spec[0]
+		var measure: Array = spec.slice(1) if spec.size() > 1 else [bone_name]
+		var bi := skeleton.find_bone(bone_name)
+		var binds := []
+		for b in skin.get_bind_count():
+			var bb := skin.get_bind_bone(b)
+			var bn := skeleton.get_bone_name(bb) if bb >= 0 else String(skin.get_bind_name(b))
+			if measure.has(bn):
+				binds.append(b)
+		var rest := skeleton.get_bone_global_rest(bi)
+		var frame := Transform3D(face, rest.origin)
+		var inv := frame.affine_inverse()
+		var box := AABB()
+		var first := true
+		for v in verts.size():
+			var w := 0.0
+			for k in per:
+				if binds.has(bones[v * per + k]):
+					w += weights[v * per + k]
+			if w < 0.5:
+				continue
+			var p := inv * verts[v]
+			if first:
+				box = AABB(p, Vector3.ZERO)
+				first = false
+			else:
+				box = box.expand(p)
+		var att := BoneAttachment3D.new()
+		att.name = "Anchor_" + String(name)
+		att.bone_name = bone_name
+		skeleton.add_child(att)
+		var node := Node3D.new()
+		node.name = String(name)
+		node.transform = rest.affine_inverse() * frame
+		att.add_child(node)
+		anchors[name] = node
+		anchor_boxes[name] = box
+
+
+func set_outfit(slot: StringName, piece: OutfitPiece) -> void:
+	_outfit[slot] = piece
+	var map := PackedInt32Array()
+	map.resize(BODY_REGIONS.size())
+	map.fill(0)
+	for s in OUTFIT_ORDER:
+		if _outfit.has(s):
+			for r in _outfit[s].covers:
+				map[BODY_REGIONS.find(r)] = BODY_SLOTS.find(s)
+	_mat.set_shader_parameter("region_slot", map)
+
+
+## Which color slot paints a body region right now.
+func region_color_slot(region: StringName) -> StringName:
+	var map: PackedInt32Array = _mat.get_shader_parameter("region_slot")
+	return BODY_SLOTS[map[BODY_REGIONS.find(region)]]
+
+
+func set_prop(slot: StringName, piece: PropPiece) -> void:
+	if _props.has(slot):
+		var old := _props[slot]
+		for c in _prop_mats:
+			_prop_mats[c] = _prop_mats[c].filter(func(m): return is_instance_valid(m) and not old.is_ancestor_of(m))
+		old.queue_free()
+		_props.erase(slot)
+	if piece.shapes.is_empty() or not anchors.has(piece.anchor):
+		return
+	var node := piece.build(anchor_boxes[piece.anchor], _paint_prop)
+	anchors[piece.anchor].add_child(node)
+	_props[slot] = node
+
+
+func get_prop(slot: StringName) -> Node3D:
+	return _props.get(slot)
+
+
+func _paint_prop(mi: MeshInstance3D, color) -> void:
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.6
+	m.rim_enabled = true
+	m.rim = 0.2
+	mi.material_override = m
+	if color is Color:
+		m.albedo_color = color
+		m.metallic = 0.6 if color.r > 0.9 and color.b < 0.4 else 0.0
+		return
+	m.albedo_color = data.get_color(color) if data else Color.WHITE
+	if not _prop_mats.has(color):
+		_prop_mats[color] = []
+	_prop_mats[color].append(mi)
+
+
+func _apply_piece(slot: StringName, id: StringName) -> void:
+	var piece := PieceCatalog.find(slot, id)
+	if piece:
+		piece.apply(self, slot)
 
 
 func _apply_stance() -> void:
@@ -196,11 +334,17 @@ func _keep_on_ground() -> void:
 
 
 func _apply_color(slot: StringName, c: Color) -> void:
-	_mat.set_shader_parameter("col_" + String(slot), c)
+	if BODY_SLOTS.has(slot):
+		_mat.set_shader_parameter("col_" + String(slot), c)
+	for mi in _prop_mats.get(slot, []):
+		(mi.material_override as StandardMaterial3D).albedo_color = c
 
 
 func get_color(slot: StringName) -> Color:
-	return _mat.get_shader_parameter("col_" + String(slot))
+	if BODY_SLOTS.has(slot):
+		return _mat.get_shader_parameter("col_" + String(slot))
+	var list: Array = _prop_mats.get(slot, [])
+	return (list[0].material_override as StandardMaterial3D).albedo_color if not list.is_empty() else Color.TRANSPARENT
 
 
 ## The bone's current scale in its own frame (what the sliders asked for).
