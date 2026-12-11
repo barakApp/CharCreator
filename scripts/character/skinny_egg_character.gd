@@ -35,9 +35,15 @@ func _anchor_bones() -> Dictionary:
 	}
 
 
-func _stance() -> Dictionary:
-	# Arms down from the T-pose into a relaxed stance.
-	return {"L_Upperarm": Vector3(0, 0, -72), "R_Upperarm": Vector3(0, 0, 72)}
+func _joint_bones() -> Dictionary:
+	return {
+		&"body": "Hip", &"waist": "Waist", &"spine": "Spine01", &"chest": "Spine02",
+		&"neck": "NeckTwist01", &"head": "Head",
+		&"shoulder_l": "L_Upperarm", &"elbow_l": "L_Forearm", &"wrist_l": "L_Hand",
+		&"shoulder_r": "R_Upperarm", &"elbow_r": "R_Forearm", &"wrist_r": "R_Hand",
+		&"hip_l": "L_Thigh", &"knee_l": "L_Calf", &"ankle_l": "L_Foot",
+		&"hip_r": "R_Thigh", &"knee_r": "R_Calf", &"ankle_r": "R_Foot",
+	}
 
 
 func _bone_sizes() -> Dictionary:

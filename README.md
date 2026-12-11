@@ -10,7 +10,10 @@ Build a character from a base model: shape every body part, pick colors, then (l
    (top: none / tank / tee / long sleeves; bottom: none / briefs / shorts / pants; shoes: barefoot / shoes / boots).
    Props attach to the head or chest and follow the bones: hair (7 styles), facial hair (3), hats (4), glasses (3),
    extras (scarf, backpack, gold chain). New colors: hair, hat / extras.
-3. Posing (pick a joint and rotate it, preset poses).
+3. **Posing** (done): Pose tab. Pick one of 18 joints from the list, with the arrows, or by tapping the body
+   (a yellow dot marks it), then turn it on 3 named axes (spine: nod / turn / tilt, arms: raise / forward / twist,
+   legs: forward / out / twist). Mirror left/right is on by default. 10 preset poses (Relaxed, T-pose, Wave, Cheer,
+   Hands on hips, Thinker, Run, Bow, Kick, Sit). The lowest foot stays on the floor.
 4. Save / load / export.
 
 ## Code
@@ -24,6 +27,9 @@ Build a character from a base model: shape every body part, pick colors, then (l
   `PropPiece` (shapes in anchor-box units). `PieceCatalog` lists every slot and choice; add a style there.
   `CharacterData.set_piece` emits `piece_changed`; `RiggedCharacter` bakes 8 body regions into vertex data
   and builds head/chest anchors measured from the mesh.
+- `scripts/pose/pose_data.gd` `PoseData`: joint angles in user axes, presets; emits `joint_changed`, `pose_reset`.
+  `CharacterBase.bind_pose` listens; `RiggedCharacter._apply_joint` turns the bone (`_joint_bones` maps joints to bones).
+  `scripts/ui/pose_panel.gd` `PosePanel` is the Pose tab; `main.gd` handles tap-to-pick and the marker.
 - `scripts/ui/param_row.gd` `ParamRow` (abstract): `SliderRow`, `ColorRow`, `OptionRow`; `EditorPanel` builds the tabs.
 - `scripts/orbit_camera.gd` `OrbitCamera`: input-event driven.
 

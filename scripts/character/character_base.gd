@@ -9,6 +9,8 @@ extends Node3D
 signal shape_applied
 
 var data: CharacterData
+## The pose this character shows. Replace with bind_pose to share one with an editor.
+var pose := PoseData.new()
 
 
 func bind(d: CharacterData) -> void:
@@ -25,6 +27,17 @@ func bind(d: CharacterData) -> void:
 	data.reset_done.connect(_refresh_all)
 	data.piece_changed.connect(_apply_piece)
 	_refresh_all()
+	bind_pose(pose)
+
+
+func bind_pose(p: PoseData) -> void:
+	if pose.joint_changed.is_connected(_on_joint_changed):
+		pose.joint_changed.disconnect(_on_joint_changed)
+		pose.pose_reset.disconnect(_apply_whole_pose)
+	pose = p
+	pose.joint_changed.connect(_on_joint_changed)
+	pose.pose_reset.connect(_apply_whole_pose)
+	_apply_whole_pose()
 
 
 @abstract func is_built() -> bool
@@ -43,8 +56,34 @@ func bind(d: CharacterData) -> void:
 @abstract func _apply_piece(slot: StringName, id: StringName) -> void
 
 
-## Names of the joints that posing (stage 3) can rotate.
+## Names of the model's bones (for debugging and tools).
 @abstract func joint_names() -> PackedStringArray
+
+
+## Turn one PoseData joint. `facing` is from PoseData.to_facing (degrees, facing frame).
+@abstract func _apply_joint(joint: StringName, facing: Vector3) -> void
+
+
+## Called once after a joint or a whole pose changed (keep feet on the ground, etc.).
+func _after_pose() -> void:
+	pass
+
+
+## World position of a pose joint (for tap-to-select and markers). Null if unknown.
+@abstract func joint_position(joint: StringName) -> Variant
+
+
+func _on_joint_changed(joint: StringName, v: Vector3) -> void:
+	_apply_joint(joint, PoseData.to_facing(joint, v))
+	_after_pose()
+
+
+func _apply_whole_pose() -> void:
+	if not is_built():
+		return
+	for j in PoseData.JOINTS:
+		_apply_joint(j, PoseData.to_facing(j, pose.get_joint(j)))
+	_after_pose()
 
 
 func _on_param_changed(_key: StringName, _value: float) -> void:

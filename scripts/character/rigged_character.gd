@@ -43,10 +43,8 @@ var _prop_mats: Dictionary[StringName, Array] = {}
 @abstract func _bone_sizes() -> Dictionary
 
 
-## Bone name -> rotation applied on top of the rest pose, as Vector3 Euler degrees in model space
-## (the model's own facing). Used for a relaxed default stance.
-func _stance() -> Dictionary:
-	return {}
+## PoseData joint -> bone name.
+@abstract func _joint_bones() -> Dictionary
 
 
 ## Anchor name -> [bone that props (hair, hats, backpacks) attach to, bones whose vertices
@@ -55,9 +53,9 @@ func _anchor_bones() -> Dictionary:
 	return {}
 
 
-## Bone that touches the ground; the model is lifted or lowered to keep it there.
-func _ground_bone() -> String:
-	return "L_Foot"
+## Bones that can touch the ground; the lowest one is kept on it.
+func _ground_bones() -> Array:
+	return ["L_Foot", "R_Foot"]
 
 
 ## Model height in meters at height 1.0.
@@ -91,7 +89,6 @@ func _build() -> void:
 	_find_axes()
 	_bake_regions()
 	_build_anchors()
-	_apply_stance()
 
 
 ## Turn the model so it faces +Z (its left hand toward +X).
@@ -281,20 +278,29 @@ func _apply_piece(slot: StringName, id: StringName) -> void:
 		piece.apply(self, slot)
 
 
-func _apply_stance() -> void:
-	var st := _stance()
-	for n in st:
-		var i := skeleton.find_bone(n)
-		if i < 0:
-			continue
-		var p := skeleton.get_bone_parent(i)
-		var pg := skeleton.get_bone_global_rest(p).basis.orthonormalized() if p >= 0 else Basis()
-		var rest := skeleton.get_bone_rest(i).basis.orthonormalized()
-		var e: Vector3 = st[n] * (PI / 180.0)
-		# Stance angles are in the facing frame; bring them into the model's own frame.
-		var rg := model.basis.orthonormalized().inverse() * Basis.from_euler(e) * model.basis.orthonormalized()
-		var local := pg.inverse() * rg * pg * rest
-		skeleton.set_bone_pose_rotation(i, local.get_rotation_quaternion())
+func _apply_joint(joint: StringName, facing: Vector3) -> void:
+	var i := skeleton.find_bone(_joint_bones().get(joint, ""))
+	if i < 0:
+		return
+	var p := skeleton.get_bone_parent(i)
+	var pg := skeleton.get_bone_global_rest(p).basis.orthonormalized() if p >= 0 else Basis()
+	var rest := skeleton.get_bone_rest(i).basis.orthonormalized()
+	# Rotation in the facing frame -> the skeleton's frame -> this bone's parent frame.
+	var face := model.basis.orthonormalized()
+	var rg := face.inverse() * Basis.from_euler(facing * (PI / 180.0)) * face
+	var local := pg.inverse() * rg * pg * rest
+	skeleton.set_bone_pose_rotation(i, local.get_rotation_quaternion())
+
+
+func _after_pose() -> void:
+	_keep_on_ground()
+
+
+func joint_position(joint: StringName) -> Variant:
+	var i := skeleton.find_bone(_joint_bones().get(joint, ""))
+	if i < 0:
+		return null
+	return skeleton.global_transform * skeleton.get_bone_global_pose(i).origin
 
 
 func _apply_shape() -> void:
@@ -324,13 +330,17 @@ func _apply_shape() -> void:
 
 
 func _keep_on_ground() -> void:
-	var g := skeleton.find_bone(_ground_bone())
-	if g < 0:
-		return
-	var rest_y := skeleton.get_bone_global_rest(g).origin.y
-	var now_y := skeleton.get_bone_global_pose(g).origin.y
-	# Ankle height grows with the foot itself.
-	model.position.y = (rest_y * _scale_now[g].y - now_y) * model.scale.y
+	var best := INF
+	for n in _ground_bones():
+		var g := skeleton.find_bone(n)
+		if g < 0:
+			continue
+		var rest_y := skeleton.get_bone_global_rest(g).origin.y
+		var now_y := skeleton.get_bone_global_pose(g).origin.y
+		# Ankle height grows with the foot itself.
+		best = minf(best, now_y - rest_y * _scale_now[g].y)
+	if best < INF:
+		model.position.y = -best * model.scale.y
 
 
 func _apply_color(slot: StringName, c: Color) -> void:
