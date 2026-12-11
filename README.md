@@ -14,7 +14,11 @@ Build a character from a base model: shape every body part, pick colors, then (l
    (a yellow dot marks it), then turn it on 3 named axes (spine: nod / turn / tilt, arms: raise / forward / twist,
    legs: forward / out / twist). Mirror left/right is on by default. 10 preset poses (Relaxed, T-pose, Wave, Cheer,
    Hands on hips, Thinker, Run, Bow, Kick, Sit). The lowest foot stays on the floor.
-4. Save / load / export.
+4. **Save, load, export** (done): Save tab. Name a character and save it on the device (shape, colors, styles
+   and pose); load or delete saved ones. Export: **Picture** (1024x1024 PNG, transparent background, current camera
+   angle), **3D model** (GLB of the posed character with colors and props, opens in Blender / Godot), **Character
+   file** (JSON that loads back). Exports go to Downloads/CharCreator, or the app's own folder if the device refuses;
+   the Save tab shows where.
 
 ## Code
 - `scripts/character/character_data.gd` `CharacterData`: all values; emits `param_changed`, `color_changed`, `reset_done`. Slider list: `PARAMS`, colors: `COLORS`. `to_dict` / `from_dict` for saving.
@@ -30,6 +34,8 @@ Build a character from a base model: shape every body part, pick colors, then (l
 - `scripts/pose/pose_data.gd` `PoseData`: joint angles in user axes, presets; emits `joint_changed`, `pose_reset`.
   `CharacterBase.bind_pose` listens; `RiggedCharacter._apply_joint` turns the bone (`_joint_bones` maps joints to bones).
   `scripts/ui/pose_panel.gd` `PosePanel` is the Pose tab; `main.gd` handles tap-to-pick and the marker.
+- `scripts/io/`: `CharacterStore` (named saves, `saved` / `deleted` events), `Exporter` (abstract) ->
+  `PngExporter`, `GlbExporter` (CPU-skins the posed body and bakes region colors into vertex colors), `JsonExporter`.
 - `scripts/ui/param_row.gd` `ParamRow` (abstract): `SliderRow`, `ColorRow`, `OptionRow`; `EditorPanel` builds the tabs.
 - `scripts/orbit_camera.gd` `OrbitCamera`: input-event driven.
 

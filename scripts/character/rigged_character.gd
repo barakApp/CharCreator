@@ -10,6 +10,8 @@ extends CharacterBase
 const SHADER := preload("res://shaders/region_tint.gdshader")
 ## Body regions baked from bone weights; clothing styles map each one to a color slot.
 const BODY_REGIONS: Array[StringName] = [&"bare", &"torso", &"upper_arm", &"forearm", &"hips", &"thigh", &"calf", &"foot"]
+## The texture's own skin tone, which region colors replace.
+const BASE_TONE := Vector3(0.97, 0.93, 0.84)
 ## Color slots the body shader can paint, in shader order.
 const BODY_SLOTS: Array[StringName] = [&"skin", &"top", &"bottom", &"shoes"]
 ## Outfit slots are layered in this order (boots go over pants).
@@ -160,6 +162,8 @@ func _bake_regions() -> void:
 		var std := src.surface_get_material(s) as StandardMaterial3D
 		if std and s == 0:
 			_mat.shader = SHADER
+			_mat.set_shader_parameter("base_tone", BASE_TONE)
+			_mat.set_shader_parameter("edge_sharpness", 3.0)
 			_mat.set_shader_parameter("albedo_tex", std.albedo_texture)
 			if std.normal_enabled and std.normal_texture:
 				_mat.set_shader_parameter("normal_tex", std.normal_texture)
@@ -290,6 +294,87 @@ func _apply_joint(joint: StringName, facing: Vector3) -> void:
 	var rg := face.inverse() * Basis.from_euler(facing * (PI / 180.0)) * face
 	var local := pg.inverse() * rg * pg * rest
 	skeleton.set_bone_pose_rotation(i, local.get_rotation_quaternion())
+
+
+## A static mesh of the body as posed now, with the region colors baked into vertex colors
+## over the model's texture (for export).
+func baked_body_mesh() -> ArrayMesh:
+	var src := (mesh_instance.mesh as ArrayMesh).surface_get_arrays(0)
+	var arr := _skin_on_cpu(src)
+	var ra: PackedColorArray = src[Mesh.ARRAY_COLOR]
+	var rb: PackedFloat32Array = src[Mesh.ARRAY_CUSTOM0]
+	var map: PackedInt32Array = _mat.get_shader_parameter("region_slot")
+	var base: Vector3 = _mat.get_shader_parameter("base_tone")
+	var sharp: float = _mat.get_shader_parameter("edge_sharpness")
+	var slot_cols: Array[Color] = []
+	for slot in BODY_SLOTS:
+		slot_cols.append(get_color(slot))
+	var cols := PackedColorArray()
+	cols.resize(ra.size())
+	for v in ra.size():
+		var w := [ra[v].r, ra[v].g, ra[v].b, ra[v].a, rb[v * 4], rb[v * 4 + 1], rb[v * 4 + 2], rb[v * 4 + 3]]
+		var c := Color(0, 0, 0)
+		var total := 0.0
+		for k in 8:
+			var wk := pow(maxf(w[k], 0.0), sharp)
+			total += wk
+			var sc := slot_cols[map[k]]
+			c.r += sc.r * wk
+			c.g += sc.g * wk
+			c.b += sc.b * wk
+		total = maxf(total, 1e-4)
+		# glTF stores vertex colors linear.
+		cols[v] = Color(minf(c.r / total / base.x, 1.0), minf(c.g / total / base.y, 1.0), minf(c.b / total / base.z, 1.0)).srgb_to_linear()
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_INDEX]:
+		out[k] = arr[k]
+	out[Mesh.ARRAY_COLOR] = cols
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _mat.get_shader_parameter("albedo_tex")
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.7
+	mesh.surface_set_material(0, m)
+	return mesh
+
+
+## The surface arrays with every vertex moved to its current skinned position (no GPU needed).
+func _skin_on_cpu(src: Array) -> Array:
+	var skin := mesh_instance.skin
+	var xf: Array[Transform3D] = []
+	for b in skin.get_bind_count():
+		var bi := skin.get_bind_bone(b)
+		if bi < 0:
+			bi = skeleton.find_bone(skin.get_bind_name(b))
+		xf.append(skeleton.get_bone_global_pose(bi) * skin.get_bind_pose(b))
+	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = src[Mesh.ARRAY_NORMAL]
+	var bones: PackedInt32Array = src[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = src[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / verts.size()
+	var out_v := PackedVector3Array()
+	var out_n := PackedVector3Array()
+	out_v.resize(verts.size())
+	out_n.resize(verts.size())
+	for v in verts.size():
+		var p := Vector3.ZERO
+		var n := Vector3.ZERO
+		for k in per:
+			var w := weights[v * per + k]
+			if w <= 0.0:
+				continue
+			var t := xf[bones[v * per + k]]
+			p += (t * verts[v]) * w
+			n += (t.basis * normals[v]) * w
+		out_v[v] = p
+		out_n[v] = n.normalized()
+	var arr := src.duplicate()
+	arr[Mesh.ARRAY_VERTEX] = out_v
+	arr[Mesh.ARRAY_NORMAL] = out_n
+	arr[Mesh.ARRAY_TANGENT] = null
+	return arr
 
 
 func _after_pose() -> void:

@@ -1,13 +1,14 @@
 class_name EditorPanel
 extends PanelContainer
-## Right-hand editor: one tab per body group plus Style, Colors and Pose tabs, and Reset / Random buttons.
+## Right-hand editor: one tab per body group plus Style, Colors, Pose and Save tabs, and Reset / Random buttons.
 
 var data: CharacterData
 var tabs := TabContainer.new()
 var pose_panel := PosePanel.new()
+var save_panel := SavePanel.new()
 
 
-func setup(d: CharacterData, pose: PoseData) -> void:
+func setup(d: CharacterData, pose: PoseData, store: CharacterStore, ch: CharacterBase, exporters: Array[Exporter]) -> void:
 	data = d
 	custom_minimum_size.x = 430
 	var sb := StyleBoxFlat.new()
@@ -49,6 +50,11 @@ func setup(d: CharacterData, pose: PoseData) -> void:
 	pose_panel.setup(pose)
 	pose_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pscroll.add_child(pose_panel)
+
+	var save_scroll := _tab("Save")
+	save_panel.setup(store, ch, exporters)
+	save_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_scroll.add_child(save_panel)
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)

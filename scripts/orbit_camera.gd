@@ -11,6 +11,8 @@ extends Node3D
 @export var rotate_speed := 0.3
 @export var h_offset_ratio := 0.14
 
+signal view_changed
+
 var camera := Camera3D.new()
 var _touches := {}
 
@@ -62,3 +64,4 @@ func _apply() -> void:
 	camera.position = Vector3(0, 0, distance)
 	# Shift the view so the character sits left of the editor panel.
 	camera.h_offset = distance * h_offset_ratio
+	view_changed.emit()

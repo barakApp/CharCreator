@@ -7,6 +7,9 @@ var character := SkinnyEggCharacter.new()
 var orbit := OrbitCamera.new()
 var panel := EditorPanel.new()
 var marker := MeshInstance3D.new()
+var floor_node := MeshInstance3D.new()
+var store := CharacterStore.new()
+var png := PngExporter.new()
 var _press_at := Vector2.INF
 
 
@@ -20,7 +23,12 @@ func _ready() -> void:
 
 	var ui := CanvasLayer.new()
 	add_child(ui)
-	panel.setup(data, character.pose)
+	png.hide = [floor_node, marker]
+	panel.setup(data, character.pose, store, character, [png, GlbExporter.new(), JsonExporter.new()] as Array[Exporter])
+	panel.save_panel.status.text = "Exports go to: " + Exporter.output_dir()
+	# The picture is taken from the current view, centered on the character.
+	orbit.view_changed.connect(_aim_picture)
+	_aim_picture()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	panel.offset_left = -panel.custom_minimum_size.x
 	ui.add_child(panel)
@@ -107,6 +115,12 @@ func _place_marker() -> void:
 		marker.global_position = w
 
 
+func _aim_picture() -> void:
+	png.camera_transform = orbit.camera.global_transform
+	# A little tighter than the screen view, so the character fills the square picture.
+	png.fov = orbit.camera.fov * 0.8
+
+
 func _build_world() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -136,7 +150,6 @@ func _build_world() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.32, 0.34, 0.4)
 	floor_mesh.material = mat
-	var floor_node := MeshInstance3D.new()
 	floor_node.mesh = floor_mesh
 	floor_node.position.y = -0.02
 	add_child(floor_node)
